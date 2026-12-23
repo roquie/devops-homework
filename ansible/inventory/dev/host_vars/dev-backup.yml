@@ -1,0 +1,13 @@
+s3_names: [backup-s3.dev.example.internal]
+s3_kek: "{{ backup_kek }}"
+s3_identities:
+  - name: admin
+    credentials:
+      - accessKey: "{{ backup_admin_access_key }}"
+        secretKey: "{{ backup_admin_secret_key }}"
+    actions: [Admin, Read, Write, List, Tagging]
+  - name: barman
+    credentials:
+      - accessKey: "{{ barman_access_key }}"
+        secretKey: "{{ barman_secret_key }}"
+    actions: ["Read:pg-backups", "Write:pg-backups", "List:pg-backups"]

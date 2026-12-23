@@ -1,0 +1,31 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+spec:
+  instances: 3
+  storage:
+    size: 20Gi
+  # Здесь WAL ждёт отправки в архив. При записи 2 МБ/с этого хватит на 2,5 часа простоя сервера бэкапов.
+  walStorage:
+    size: 20Gi
+  # Guaranteed: запросы равны лимитам. Если на сервере кончится память, ядро убьёт базу одной из последних.
+  # CPU задан с запасом: сверх лимита база замедлится, даже если ядра свободны.
+  resources:
+    requests:
+      cpu: "4"
+      memory: 8Gi
+    limits:
+      cpu: "4"
+      memory: 8Gi
+  postgresql:
+    parameters:
+      # Четверть памяти
+      shared_buffers: 2GB
+    synchronous:
+      method: any
+      number: 1
+      # Без синхронной реплики запись останавливается, а не теряется
+      dataDurability: required
+      # Оператор повысит реплику, только если на ней есть все подтверждённые транзакции
+      failoverQuorum: true

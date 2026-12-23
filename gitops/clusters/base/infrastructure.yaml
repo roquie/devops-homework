@@ -1,0 +1,75 @@
+# Порядок: пространства имён → секреты → контроллеры → их настройки
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: namespaces
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./gitops/infrastructure/namespaces
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  # Удаление файла из git не должно удалить пространство имён вместе с базой
+  prune: false
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: secrets
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./gitops/clusters/CLUSTER/secrets
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  prune: true
+  dependsOn:
+    - name: namespaces
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: controllers
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./gitops/infrastructure/controllers
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  prune: true
+  wait: true
+  timeout: 15m
+  dependsOn:
+    - name: secrets
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: configs
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./gitops/infrastructure/configs
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  prune: true
+  wait: true
+  dependsOn:
+    - name: controllers
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars

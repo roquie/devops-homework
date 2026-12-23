@@ -1,0 +1,7 @@
+# Публичный ключ age. Приватный ключ лежит вне репозитория.
+creation_rules:
+  - path_regex: gitops/.*\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: age1ncst6jn3tf0v9z6l4n9m73a3fu2eyk2wtwfhty8eckg903x3zgqqaesrga
+  - path_regex: ansible/.*\.sops\.yaml$
+    age: age1ncst6jn3tf0v9z6l4n9m73a3fu2eyk2wtwfhty8eckg903x3zgqqaesrga

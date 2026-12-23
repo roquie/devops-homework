@@ -1,0 +1,21 @@
+# Terraform. Файлы .terraform.lock.hcl остаются в git: они фиксируют версии и хэши провайдеров.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+
+# Секреты. В git попадают только файлы *.sops.yaml.
+.env
+*.key
+*.pem
+*.agekey
+age.key
+kubeconfig*
+
+# Скачанное
+ansible/.collections/
+*.tgz
+
+.DS_Store
+.idea/

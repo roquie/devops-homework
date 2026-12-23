@@ -1,0 +1,160 @@
+# Единственный вход снаружи: адрес, TLS и поведение при сбоях.
+# Маршруты описывает само приложение: helm/app/templates/httproute.yaml.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: envoy
+    namespace: envoy-gateway-system
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: envoy
+  namespace: envoy-gateway-system
+spec:
+  # Потоков столько же, сколько CPU в лимите. По умолчанию их число равно числу ядер сервера,
+  # и лимит CPU тормозил бы запросы.
+  concurrency: 2
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: 2
+        pod:
+          priorityClassName: system-cluster-critical
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      gateway.envoyproxy.io/owning-gateway-name: public
+        # Guaranteed: запросы равны лимитам. Если на сервере кончится память, ядро убьёт Envoy одним из последних.
+        container:
+          resources:
+            requests:
+              cpu: "2"
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+        # Guaranteed требует равных лимитов от всех контейнеров, а у служебного их нет
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              template:
+                spec:
+                  containers:
+                    - name: shutdown-manager
+                      resources:
+                        requests:
+                          cpu: 50m
+                          memory: 64Mi
+                        limits:
+                          cpu: 50m
+                          memory: 64Mi
+      envoyPDB:
+        minAvailable: 1
+      envoyService:
+        annotations:
+          metallb.io/loadBalancerIPs: ${vip}
+        # Адрес держит только сервер с живым Envoy. Envoy видит настоящий адрес клиента.
+        externalTrafficPolicy: Local
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: envoy-gateway-system
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: ${app_host}
+      tls:
+        certificateRefs:
+          - name: app-tls
+      # Маршруты принимаем только от приложения
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: app
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: app-tls
+  namespace: envoy-gateway-system
+spec:
+  secretName: app-tls
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages: [server auth]
+  dnsNames:
+    - ${app_host}
+  issuerRef:
+    kind: ClusterIssuer
+    name: internal-ca
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: envoy-gateway-system
+spec:
+  parentRefs:
+    - name: public
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+# Kubernetes замечает смерть узла примерно за 50 секунд. Envoy проверяет поды сам и обходит мёртвый раньше.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: failover
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: public
+  timeout:
+    tcp:
+      connectTimeout: 1s
+  # Повторяем, только если запрос не дошёл до пода. Иначе запись могла бы выполниться дважды.
+  retry:
+    numRetries: 3
+    retryOn:
+      triggers: [connect-failure, refused-stream]
+  healthCheck:
+    active:
+      type: HTTP
+      http:
+        path: /readyz
+      interval: 3s
+      timeout: 1s
+      unhealthyThreshold: 2

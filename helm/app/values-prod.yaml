@@ -1,0 +1,13 @@
+replicaCount: 3
+route:
+  host: app.example.internal
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 6

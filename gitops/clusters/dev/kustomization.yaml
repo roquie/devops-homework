@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - vars.yaml
+patches:
+  - target:
+      kind: Kustomization
+      name: secrets
+    patch: |
+      - op: replace
+        path: /spec/path
+        value: ./gitops/clusters/dev/secrets
+  - target:
+      kind: Kustomization
+      name: postgres
+    patch: |
+      - op: replace
+        path: /spec/path
+        value: ./gitops/apps/postgres/dev
+  - target:
+      kind: Kustomization
+      name: flux-system
+    patch: |
+      - op: replace
+        path: /spec/path
+        value: ./gitops/clusters/dev

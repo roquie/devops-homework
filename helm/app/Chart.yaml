@@ -1,0 +1,6 @@
+apiVersion: v2
+name: app
+description: Абстрактное веб-приложение (порт 8080, /healthz, /readyz) с базой PostgreSQL.
+type: application
+version: 1.0.0
+appVersion: "7.0.0"

@@ -1,0 +1,38 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: hardened-pods
+  annotations:
+    policies.kyverno.io/title: Под без токена, с корневой ФС только для чтения и с классом приоритета
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Дополняет уровень restricted, который задан метками пространств имён: он запрещает root,
+      привилегии и hostPath, но не проверяет токен и корневую ФС. Без токена взломанный контейнер
+      не обратится к API Kubernetes, а без записи на диск не подменит свои программы.
+spec:
+  validationActions: [Deny]
+  autogen:
+    validatingAdmissionPolicy:
+      enabled: true
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [app, db]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - message: "Задайте priorityClassName: application или batch, для базы — database."
+      expression: >-
+        object.spec.?priorityClassName.orValue('') in ['application', 'batch']
+        || (object.spec.?priorityClassName.orValue('') == 'database' && object.metadata.namespace == 'db')
+    - message: "Задайте automountServiceAccountToken: false."
+      expression: object.spec.?automountServiceAccountToken.orValue(true) == false
+    - message: "Задайте всем контейнерам readOnlyRootFilesystem: true."
+      expression: >-
+        (object.spec.containers + object.spec.?initContainers.orValue([])).all(c,
+        c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true)

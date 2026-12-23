@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - cert-manager.yaml
+  - metallb.yaml
+  - envoy-gateway.yaml
+  - metrics-server.yaml
+  - monitoring.yaml
+  - cloudnative-pg.yaml
+  - barman-plugin.yaml
+  - kyverno.yaml
+# Общее для всех чартов
+patches:
+  - target:
+      kind: HelmRepository
+    patch: |
+      - op: add
+        path: /spec/interval
+        value: 1h
+  - target:
+      kind: HelmRelease
+    patch: |
+      - op: add
+        path: /spec/interval
+        value: 10m
+      - op: add
+        path: /spec/install
+        value:
+          crds: CreateReplace
+          remediation:
+            retries: 3
+      - op: add
+        path: /spec/upgrade
+        value:
+          crds: CreateReplace
+          remediation:
+            retries: 3

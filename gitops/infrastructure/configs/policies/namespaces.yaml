@@ -1,0 +1,22 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: namespace-pod-security
+  annotations:
+    policies.kyverno.io/title: У нового пространства имён есть уровень Pod Security
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: Без метки Kubernetes разрешает в пространстве имён любые поды, даже привилегированные.
+spec:
+  validationActions: [Deny]
+  autogen:
+    validatingAdmissionPolicy:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [namespaces]
+  validations:
+    - message: Добавьте метку pod-security.kubernetes.io/enforce.
+      expression: "'pod-security.kubernetes.io/enforce' in object.metadata.?labels.orValue({})"

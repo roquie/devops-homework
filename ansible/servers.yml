@@ -1,0 +1,63 @@
+- name: Encrypt data disks
+  hosts: data_servers
+  tasks:
+    - name: Create and open the LUKS volume
+      community.crypto.luks_device:
+        device: "{{ data_disk }}"
+        name: data
+        passphrase: "{{ data_disk_passphrase }}"
+        state: opened
+
+    - name: Let the TPM unlock the volume at boot
+      ansible.builtin.command: systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto {{ data_disk }}
+      environment:
+        PASSWORD: "{{ data_disk_passphrase }}"
+      changed_when: false
+
+    - name: Open the volume at boot
+      community.general.crypttab:
+        name: data
+        backing_device: "{{ data_disk }}"
+        opts: tpm2-device=auto
+        state: present
+
+    - name: Create the file system
+      community.general.filesystem:
+        dev: /dev/mapper/data
+        fstype: ext4
+
+    - name: Mount the volume
+      ansible.posix.mount:
+        src: /dev/mapper/data
+        path: /srv/data
+        fstype: ext4
+        state: mounted
+
+- name: Close everything except the required ports
+  hosts: all
+  roles:
+    - devsec.hardening.ssh_hardening
+  tasks:
+    - name: Install nftables
+      ansible.builtin.apt:
+        name: nftables
+        update_cache: true
+
+    - name: Write firewall rules
+      ansible.builtin.template:
+        src: nftables.conf.j2
+        dest: /etc/nftables.conf
+        mode: "0600"
+        validate: nft --check --file %s
+      notify: Reload nftables
+
+    - name: Enable nftables
+      ansible.builtin.systemd_service:
+        name: nftables
+        enabled: true
+        state: started
+  handlers:
+    - name: Reload nftables
+      ansible.builtin.systemd_service:
+        name: nftables
+        state: reloaded

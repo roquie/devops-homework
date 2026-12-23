@@ -1,0 +1,39 @@
+# helm test: приложение видит базу по TLS, и его роль не может менять схему
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-test-database
+  labels:
+    postgres-client: "true"
+  annotations:
+    helm.sh/hook: test
+    # Под остаётся до следующего теста: иначе helm test --logs не найдёт журнал
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  priorityClassName: {{ .Values.priorityClassName }}
+  automountServiceAccountToken: false
+  securityContext: {{- include "app.podSecurityContext" . | nindent 4 }}
+  containers:
+    - name: psql
+      image: {{ .Values.testImage }}
+      command: [bash, -euc]
+      args:
+        - |
+          PGPASSWORD="$(cat "$DB_PASSWORD_FILE")"; export PGPASSWORD
+          tls="$(psql -tAc 'SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl')"
+          [ "$tls" = TLSv1.3 ] || { echo "соединение без TLS 1.3: $tls"; exit 1; }
+          echo "соединение: $tls"
+          if psql -c 'CREATE TABLE app.must_fail (id int)' 2>/tmp/err; then echo 'роль app может менять схему'; exit 1; fi
+          grep -q 'permission denied' /tmp/err && echo 'DDL запрещён: ok'
+      env: {{- include "app.databaseEnv" . | nindent 8 }}
+      securityContext: {{- include "app.containerSecurityContext" . | nindent 8 }}
+      volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        {{- include "app.databaseMounts" . | nindent 8 }}
+  volumes:
+    - name: tmp
+      emptyDir:
+        sizeLimit: 64Mi
+    {{- include "app.databaseVolumes" . | nindent 4 }}

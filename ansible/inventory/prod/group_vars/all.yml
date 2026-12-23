@@ -1,0 +1,4 @@
+ansible_user: ops
+admin_cidr: 10.0.10.0/24
+cluster_cidr: 10.0.20.0/24
+data_disk: /dev/md/data

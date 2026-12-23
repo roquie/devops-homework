@@ -1,0 +1,44 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: trusted-images
+  annotations:
+    policies.kyverno.io/title: Только известные образы с дайджестом
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Дайджест не даёт подменить образ под тем же тегом. Исключение — образы CloudNativePG:
+      оператор сам добавляет их в поды базы и указывает только версию.
+spec:
+  validationActions: [Deny]
+  autogen:
+    validatingAdmissionPolicy:
+      enabled: true
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [app, db]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: images
+      expression: >-
+        (object.spec.containers
+        + object.spec.?initContainers.orValue([])
+        + object.spec.?ephemeralContainers.orValue([])).map(c, c.image)
+  validations:
+    - message: Образа нет в списке разрешённых. Список — в policies/images.yaml.
+      expression: >-
+        variables.images.all(image, [
+          'ghcr.io/cloudnative-pg/',
+          'ghcr.io/stefanprodan/podinfo:',
+          'docker.io/rclone/rclone:'
+        ].exists(allowed, image.startsWith(allowed)))
+    - message: Добавьте к образу дайджест @sha256.
+      expression: >-
+        variables.images.all(image,
+        image.contains('@sha256:') || image.startsWith('ghcr.io/cloudnative-pg/'))

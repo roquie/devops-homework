@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: offsite
+spec:
+  groups:
+    - name: offsite
+      rules:
+        - alert: BackupStale
+          expr: |
+            time() - kube_cronjob_status_last_successful_time{namespace="db",cronjob="offsite-wal"} > 480
+            or time() - kube_cronjob_status_last_successful_time{namespace="db",cronjob="offsite-base"} > 10800
+            or absent(kube_cronjob_status_last_successful_time{namespace="db",cronjob="offsite-wal"})
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Копия на площадке отстала ({{ $labels.cronjob }})"
+            runbook: "failures.md, строка «Удалённая площадка»."

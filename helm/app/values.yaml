@@ -1,0 +1,78 @@
+# Общие значения. Отличия окружений: values-dev.yaml и values-prod.yaml.
+replicaCount: 2
+
+image:
+  # Замена вашему приложению: podinfo отвечает на 8080, /healthz и /readyz
+  repository: ghcr.io/stefanprodan/podinfo
+  tag: "7.0.0"
+  # Дайджест не даёт подменить образ под тем же тегом
+  digest: sha256:c65807f0db417acb213e4e982c1be730f93a58f34a06ff5115c81b0fc0fa8ddf
+  pullPolicy: IfNotPresent
+args: ["./podinfo", "--port=8080", "--grpc-port=0", "--level=info"]
+
+containerPort: 8080
+
+service:
+  port: 80
+
+route:
+  enabled: true
+  gateway: public
+  gatewayNamespace: envoy-gateway-system
+  host: app.example.internal
+  # Наружу открыты только эти пути. У podinfo есть служебные (/env, /panic), им в интернете не место.
+  # Для вашего приложения оставьте один путь: / с type: PathPrefix
+  paths:
+    - type: Exact
+      value: /
+    - type: Exact
+      value: /healthz
+    - type: Exact
+      value: /readyz
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+pdb:
+  enabled: true
+  maxUnavailable: 1
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+
+# Класс из gitops/infrastructure/configs/priority-classes.yaml
+priorityClassName: application
+
+# Увеличьте после смены пароля базы: поды перезапустятся
+secretRevision: ""
+
+# Подключение к базе. Приложение получает стандартные переменные libpq (PGHOST, PGUSER и другие).
+# Пароль приходит файлом, путь в DB_PASSWORD_FILE: переменные окружения легко утекают в отладку и дампы.
+database:
+  host: pg-rw.db.svc
+  port: 5432
+  name: app
+  # verify-full: клиент проверяет и сертификат, и имя сервера
+  sslmode: verify-full
+  # Secret с ключами username и password
+  secretName: app-db
+  # ConfigMap с ключом ca.crt
+  caConfigMap: internal-ca
+  # Имя кластера PostgreSQL и его пространство имён: по ним работает NetworkPolicy
+  cluster: pg
+  namespace: db
+
+networkPolicy:
+  enabled: true
+  gatewayNamespace: envoy-gateway-system
+  monitoringNamespace: monitoring
+
+# Образ для helm test: в нём есть psql
+testImage: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-standard-trixie@sha256:642f8994614f9cd395c59d29092d2c4b6e8d36694b27c76f16a3a5fecfb0343d

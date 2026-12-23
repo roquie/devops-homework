@@ -1,0 +1,12 @@
+# Сервис создал Kubespray, здесь меняется одно поле: под спрашивает CoreDNS на своём узле.
+# Копию CoreDNS на каждом узле держит ansible/inventory/*/group_vars/k8s_cluster.yml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: coredns
+  namespace: kube-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  trafficDistribution: PreferSameNode

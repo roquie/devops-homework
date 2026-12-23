@@ -1,0 +1,25 @@
+# Кто уступает место, если на серверах кончились ресурсы. Первым уходит batch, последней — база.
+# Поды без класса имеют приоритет 0: это мониторинг и другие вспомогательные сервисы.
+# Операторы базы, Envoy и MetalLB используют встроенные классы system-*: без них нет ни входа, ни переключения.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: database
+value: 1000000
+description: PostgreSQL. Данные лежат на диске сервера, поэтому вытесненный экземпляр не может переехать.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: application
+value: 100000
+description: Веб-приложение.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: batch
+value: -10
+# Ждёт свободного места и никого не вытесняет
+preemptionPolicy: Never
+description: Копирование бэкапов на площадку и временные базы для проверки бэкапа.

@@ -1,0 +1,49 @@
+kube_version: 1.36.4
+kube_network_plugin: calico
+kube_proxy_mode: iptables
+kube_pods_subnet: 10.244.0.0/16
+kube_service_addresses: 10.96.0.0/16
+node_labels:
+  topology.kubernetes.io/zone: "{{ rack }}"
+
+# Общий адрес для трёх API
+kube_vip_enabled: true
+kube_vip_controlplane_enabled: true
+kube_vip_arp_enabled: true
+kube_vip_address: 10.0.20.10
+loadbalancer_apiserver:
+  address: "{{ kube_vip_address }}"
+  port: 6443
+
+kube_encrypt_secret_data: true
+kubelet_rotate_server_certificates: true
+ntp_enabled: true
+
+# Журнал API: кто и что менял в кластере
+kubernetes_audit: true
+# Фильтр системных вызовов для подов, у которых он не задан
+kubelet_seccomp_default: true
+
+# Поды уходят с мёртвого сервера через 30 секунд, а не через 5 минут
+kube_apiserver_pod_eviction_not_ready_timeout_seconds: "30"
+kube_apiserver_pod_eviction_unreachable_timeout_seconds: "30"
+
+# CoreDNS на каждом узле. Kubernetes замечает смерть узла только через 50 секунд,
+# и всё это время часть запросов DNS уходила бы на мёртвую копию.
+enable_nodelocaldns: false
+enable_dns_autoscaler: false
+coredns_replicas: "{{ groups['k8s_cluster'] | length }}"
+coredns_affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            k8s-app: kube-dns
+
+# PostgreSQL хранит данные на диске своего сервера
+local_path_provisioner_enabled: true
+local_path_provisioner_claim_root: /srv/data
+
+# По умолчанию Kubespray кладёт ключи рядом с inventory, то есть в git
+credentials_dir: "{{ lookup('env', 'HOME') }}/.kubespray/prod"

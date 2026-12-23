@@ -1,0 +1,58 @@
+# Архив WAL и полные бэкапы на сервере бэкапов
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pg-backup
+  labels:
+    example.internal/protected: "true"
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://pg-backups/
+    endpointURL: https://${backup_host}:8333
+    endpointCA:
+      name: backup-s3-credentials
+      key: ca.crt
+    s3Credentials:
+      accessKeyId:
+        name: backup-s3-credentials
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: backup-s3-credentials
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+      encryption: AES256
+      maxParallel: 4
+    data:
+      compression: gzip
+      encryption: AES256
+      jobs: 2
+  instanceSidecarConfiguration:
+    env:
+      # При повышении реплика несколько раз спрашивает архив. Если сервер бэкапов умер вместе с primary,
+      # каждый вопрос с настройками по умолчанию ждёт около 20 секунд.
+      - name: AWS_RETRY_MODE
+        value: standard
+      - name: AWS_MAX_ATTEMPTS
+        value: "2"
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-daily
+spec:
+  schedule: "0 0 2 * * *"
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: pg
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

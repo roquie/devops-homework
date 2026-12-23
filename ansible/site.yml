@@ -1,0 +1,8 @@
+- name: Prepare servers
+  ansible.builtin.import_playbook: servers.yml
+
+- name: Install S3 for backups
+  ansible.builtin.import_playbook: s3.yml
+
+- name: Install Kubernetes
+  ansible.builtin.import_playbook: kubernetes_sigs.kubespray.cluster

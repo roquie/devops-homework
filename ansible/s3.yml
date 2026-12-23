@@ -1,0 +1,57 @@
+- name: Install SeaweedFS
+  hosts: s3_servers
+  tasks:
+    - name: Install Docker
+      ansible.builtin.apt:
+        name: [docker.io, docker-compose-v2, python3-cryptography]
+        update_cache: true
+
+    - name: Create the configuration directory
+      ansible.builtin.file:
+        path: /etc/seaweedfs
+        state: directory
+        mode: "0700"
+
+    - name: Create the TLS key
+      community.crypto.openssl_privatekey:
+        path: /etc/seaweedfs/tls.key
+        type: ECC
+        curve: secp256r1
+
+    - name: Create the TLS request
+      community.crypto.openssl_csr:
+        path: /etc/seaweedfs/tls.csr
+        privatekey_path: /etc/seaweedfs/tls.key
+        subject_alt_name: "{{ s3_names | map('regex_replace', '^', 'DNS:') }}"
+
+    - name: Sign the TLS certificate with the internal CA
+      community.crypto.x509_certificate:
+        path: /etc/seaweedfs/tls.crt
+        csr_path: /etc/seaweedfs/tls.csr
+        provider: ownca
+        ownca_content: "{{ ca_crt }}"
+        ownca_privatekey_content: "{{ ca_key }}"
+
+    - name: Write users and the encryption key
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: /etc/seaweedfs/{{ item.name }}
+        mode: "0600"
+      loop:
+        - name: s3.json
+          content: "{{ {'identities': s3_identities} | to_json }}"
+        - name: env
+          content: "WEED_S3_SSE_KEK={{ s3_kek }}\n"
+      no_log: true
+      register: s3_config
+
+    - name: Write the compose file
+      ansible.builtin.template:
+        src: seaweedfs.compose.yml.j2
+        dest: /etc/seaweedfs/compose.yml
+        mode: "0600"
+
+    - name: Start SeaweedFS
+      community.docker.docker_compose_v2:
+        project_src: /etc/seaweedfs
+        recreate: "{{ 'always' if s3_config is changed else 'auto' }}"

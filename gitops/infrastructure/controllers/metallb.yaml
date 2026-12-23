@@ -1,0 +1,40 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: metallb
+  namespace: flux-system
+spec:
+  url: https://metallb.github.io/metallb
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: metallb
+  namespace: metallb-system
+spec:
+  chart:
+    spec:
+      chart: metallb
+      version: 0.16.2
+      sourceRef:
+        kind: HelmRepository
+        name: metallb
+        namespace: flux-system
+  values:
+    # Режим L2: BGP не нужен, поэтому FRR выключен
+    speaker:
+      # Держит внешний адрес, поэтому уходит с сервера последним
+      priorityClassName: system-node-critical
+      frr:
+        enabled: false
+      resources: &small
+        requests:
+          cpu: 25m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+    controller:
+      priorityClassName: system-cluster-critical
+      resources: *small
+    frrk8s:
+      enabled: false

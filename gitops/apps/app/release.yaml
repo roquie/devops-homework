@@ -1,0 +1,28 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: app
+  namespace: app
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: ./helm/app
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: flux-system
+        namespace: flux-system
+      valuesFiles:
+        - ./helm/app/values.yaml
+        - ./helm/app/values-${env}.yaml
+  # Если новая версия не поднялась, Flux вернёт прежнюю
+  upgrade:
+    remediation:
+      retries: 2
+      remediateLastFailure: true
+  test:
+    enable: true
+  values:
+    # Увеличьте после смены пароля базы: поды перезапустятся
+    secretRevision: "1"

@@ -1,0 +1,112 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: monitoring
+  namespace: flux-system
+spec:
+  url: https://prometheus-community.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: monitoring
+  namespace: monitoring
+spec:
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      version: 96.2.1
+      sourceRef:
+        kind: HelmRepository
+        name: monitoring
+        namespace: flux-system
+  values:
+    # Встроенные правила (более 100) выключены: дежурному нужны 5 алертов,
+    # по которым понятно, что делать. Они лежат в gitops/infrastructure/configs/alerts.yaml.
+    defaultRules:
+      create: false
+    # Эти компоненты слушают только localhost
+    kubeEtcd:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeControllerManager:
+      enabled: false
+    kubeProxy:
+      enabled: false
+
+    prometheus:
+      prometheusSpec:
+        retention: 7d
+        scrapeInterval: 15s
+        evaluationInterval: 15s
+        # Брать правила и мониторы из всех пространств имён
+        ruleSelectorNilUsesHelmValues: false
+        serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            memory: 2Gi
+
+    alertmanager:
+      alertmanagerSpec:
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            memory: 128Mi
+      config:
+        route:
+          receiver: duty
+          group_by: [alertname, namespace]
+          group_wait: 15s
+          repeat_interval: 4h
+        receivers:
+          # Пример никуда не отправляет сообщения. Добавьте сюда telegram_configs,
+          # email_configs или webhook_configs, а токен положите в Secret из SOPS.
+          - name: duty
+
+    grafana:
+      admin:
+        existingSecret: grafana-admin
+        userKey: username
+        passwordKey: password
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 512Mi
+      sidecar:
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+
+    prometheusOperator:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+    kube-state-metrics:
+      resources:
+        requests:
+          cpu: 25m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+    prometheus-node-exporter:
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+        limits:
+          memory: 128Mi

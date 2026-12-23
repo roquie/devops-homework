@@ -1,0 +1,96 @@
+# Общее для dev и prod. Число экземпляров, размеры и репликация — в dev/ и prod/.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  labels:
+    example.internal/protected: "true"
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-standard-trixie@sha256:642f8994614f9cd395c59d29092d2c4b6e8d36694b27c76f16a3a5fecfb0343d
+  primaryUpdateMethod: switchover
+  enableSuperuserAccess: false
+  priorityClassName: database
+
+  # Каждый экземпляр на своём сервере
+  affinity:
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+
+  # Локальный диск сервера: копии данных делает сам PostgreSQL
+  storage:
+    storageClass: local-path
+  walStorage:
+    storageClass: local-path
+
+  certificates:
+    serverTLSSecret: pg-server-tls
+    serverCASecret: pg-server-tls
+
+  postgresql:
+    parameters:
+      shared_buffers: 128MB
+      max_connections: "200"
+      # Сегмент WAL уходит в архив не реже раза в 5 минут. На этом держится лимит потери в 15 минут.
+      archive_timeout: 5min
+      password_encryption: scram-sha-256
+      ssl_min_protocol_version: TLSv1.3
+      log_connections: all
+      pgaudit.log: ddl, role
+      pgaudit.log_catalog: "off"
+    pg_hba:
+      - hostnossl all all all reject
+      - hostssl app app,app_owner all scram-sha-256
+      - hostssl all dbadmin all scram-sha-256
+      # CNPG дописывает в конец host all all all scram-sha-256. Эта строка его опережает.
+      - host all all all reject
+
+  bootstrap:
+    initdb:
+      database: app
+      owner: app_owner
+      secret:
+        name: pg-app
+      dataChecksums: true
+      postInitApplicationSQL:
+        - CREATE ROLE app_rw NOLOGIN
+        - CREATE SCHEMA app AUTHORIZATION app_owner
+        - GRANT USAGE ON SCHEMA app TO app_rw
+        - ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA app GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_rw
+        - ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA app GRANT USAGE, SELECT ON SEQUENCES TO app_rw
+        - REVOKE ALL ON DATABASE app FROM PUBLIC
+        - GRANT CONNECT ON DATABASE app TO app_rw, pg_monitor
+        - ALTER DATABASE app SET search_path = app
+
+  managed:
+    roles:
+      # Приложение читает и пишет строки, но не меняет схему
+      - name: app
+        login: true
+        connectionLimit: 100
+        inRoles: [app_rw]
+        passwordSecret:
+          name: pg-role-app
+      # Администратор: роли, базы, мониторинг, миграции. Не суперпользователь.
+      - name: dbadmin
+        login: true
+        createdb: true
+        createrole: true
+        connectionLimit: 5
+        inRoles: [pg_monitor, pg_signal_backend, app_owner]
+        passwordSecret:
+          name: pg-admin
+
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      # serverName — папка архива. Кластер после восстановления пишет в новую: см. recovery/.
+      parameters:
+        barmanObjectName: pg-backup
+        serverName: pg
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi

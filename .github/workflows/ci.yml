@@ -1,0 +1,84 @@
+name: ci
+on: [push, pull_request]
+
+# Проверкам не нужны права на запись
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        root: [dev/servers, dev/storage, prod/servers, prod/storage]
+    defaults:
+      run:
+        working-directory: "terraform/envs/${{ matrix.root }}"
+    steps:
+      # Действия закреплены по хэшу коммита: тег можно подменить, хэш нельзя
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.16.4
+      - run: terraform fmt -check -recursive -diff ../../..
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate
+
+  kubernetes:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        env: [dev, prod]
+    env:
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.21.0
+      - run: |
+          curl -fsSLo k.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "$KUBECONFORM_SHA256  k.tgz" | sha256sum -c -
+          tar xzf k.tgz kubeconform
+      - run: helm lint --strict helm/app -f helm/app/values-${{ matrix.env }}.yaml
+      - name: Проверить манифесты по схемам Kubernetes и CRD
+        run: |
+          # Подставляем адреса окружения, как это делает Flux
+          vars=gitops/clusters/${{ matrix.env }}/vars.yaml
+          export $(yq '.data | to_entries | .[] | .key + "=" + .value' $vars)
+          names=$(yq '.data | keys | .[] | "${" + . + "}"' $vars)
+          {
+            helm template app helm/app -n app -f helm/app/values-${{ matrix.env }}.yaml
+            echo ---
+            for dir in clusters/${{ matrix.env }} infrastructure/controllers apps/postgres/{${{ matrix.env }},recovery} apps/offsite; do
+              kubectl kustomize "gitops/$dir"; echo ---
+            done
+            for file in gitops/infrastructure/{namespaces,configs,configs/policies}/*.yaml gitops/apps/app/*.yaml gitops/apps/postgres/restore.yaml; do
+              cat "$file"; echo ---
+            done
+          } | envsubst "$names" | ./kubeconform -strict -summary -kubernetes-version 1.36.0 -skip CustomResourceDefinition \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+
+  ansible:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - working-directory: ansible
+        run: |
+          pip install --only-binary=:all: -r requirements.txt
+          ansible-galaxy collection install -r requirements.yml
+          ansible-playbook site.yml --syntax-check
+        # Без ключа age секреты не расшифровать, а для проверки синтаксиса они не нужны
+        env:
+          ANSIBLE_VARS_ENABLED: host_group_vars
+
+  scripts-and-secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck scripts/*.sh
+      - name: Все файлы *.sops.yaml зашифрованы
+        run: |
+          files=$(find ansible gitops -name '*.sops.yaml')
+          for file in $files; do grep -q '^sops:' "$file" || { echo "Открытый секрет: $file"; exit 1; }; done

@@ -1,0 +1,31 @@
+# База после потери ЦОД: поднимается из архива pg, новый архив пишет в pg-2.
+# Порядок действий — в failures.md, раздел «Потерян весь ЦОД».
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../prod]
+patches:
+  - target:
+      kind: Cluster
+      name: pg
+    patch: |
+      - op: replace
+        path: /spec/bootstrap
+        value:
+          recovery:
+            source: archive
+            database: app
+            owner: app_owner
+            secret:
+              name: pg-app
+      - op: add
+        path: /spec/externalClusters
+        value:
+          - name: archive
+            plugin:
+              name: barman-cloud.cloudnative-pg.io
+              parameters:
+                barmanObjectName: pg-backup
+                serverName: pg
+      - op: replace
+        path: /spec/plugins/0/parameters/serverName
+        value: pg-2

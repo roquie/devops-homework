@@ -1,0 +1,44 @@
+# Временный кластер из архива: проверка бэкапа и возврат к моменту до ошибки.
+# Flux его не ставит. Запуск: scripts/backup-restore-test.sh или failures.md, раздел «Данные испорчены».
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg-restore
+  namespace: db
+spec:
+  instances: 1
+  # Проверка бэкапа не должна вытеснить ни базу, ни приложение
+  priorityClassName: batch
+  # Образ и max_connections — как у основного кластера
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-standard-trixie@sha256:642f8994614f9cd395c59d29092d2c4b6e8d36694b27c76f16a3a5fecfb0343d
+  postgresql:
+    parameters:
+      max_connections: "200"
+  storage:
+    size: 20Gi
+    storageClass: local-path
+  walStorage:
+    size: 20Gi
+    storageClass: local-path
+  bootstrap:
+    recovery:
+      source: archive
+      database: app
+      owner: app_owner
+      secret:
+        name: pg-app
+      # recoveryTarget:
+      #   targetTime: "2026-12-22 05:00:00+00"
+  externalClusters:
+    - name: archive
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: pg-backup
+          serverName: pg
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi

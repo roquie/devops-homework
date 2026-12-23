@@ -1,0 +1,56 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: postgres
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./gitops/apps/postgres/CLUSTER
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  # Удаление файла из git не должно удалить базу
+  prune: false
+  timeout: 30m
+  dependsOn:
+    - name: configs
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars
+  healthChecks:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: pg
+      namespace: db
+    - apiVersion: barmancloud.cnpg.io/v1
+      kind: ObjectStore
+      name: pg-backup
+      namespace: db
+  # WAL без полного бэкапа бесполезен. Поэтому приложение ждёт, пока появится первый.
+  healthCheckExprs:
+    - apiVersion: barmancloud.cnpg.io/v1
+      kind: ObjectStore
+      current: >-
+        has(status.serverRecoveryWindow) && status.serverRecoveryWindow.exists(s,
+        has(status.serverRecoveryWindow[s].lastSuccessfulBackupTime))
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: app
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./gitops/apps/app
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  prune: true
+  wait: true
+  dependsOn:
+    - name: postgres
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars

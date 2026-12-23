@@ -1,0 +1,52 @@
+# WAL уходит на площадку каждую минуту, полные бэкапы — раз в 5 минут. Потоки раздельные:
+# большой бэкап не задерживает WAL.
+# Только copy, без sync: удаление на основном сервере не доходит до площадки.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: offsite-wal
+spec:
+  schedule: "* * * * *"
+  # Под на мёртвом сервере не завершится, пока сервер не вернётся. С Forbid он остановил бы копию WAL.
+  concurrencyPolicy: Allow
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          containers:
+            - name: rclone
+              args: [copy, "backup:pg-backups", "vault:", --include=/*/wals/**, --size-only]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: offsite-base
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 21600
+      template:
+        spec:
+          containers:
+            - name: rclone
+              args: [copy, "backup:pg-backups", "vault:", --exclude=/*/wals/**]
+---
+# Обратный путь после потери ЦОД. Запускают вручную:
+#   kubectl -n db create job offsite-pull --from=cronjob/offsite-pull
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: offsite-pull
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: rclone
+              args: [copy, "vault:", "backup:pg-backups"]

@@ -1,0 +1,35 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: protected-objects
+  annotations:
+    policies.kyverno.io/title: Базу нельзя удалить одной командой
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/description: >-
+      Метка example.internal/protected стоит на пространстве имён db, кластере pg и архиве pg-backup.
+      Если удалить их нужно, сначала снимите метку через git.
+spec:
+  validationActions: [Deny]
+  autogen:
+    validatingAdmissionPolicy:
+      enabled: true
+  matchConstraints:
+    objectSelector:
+      matchLabels:
+        example.internal/protected: "true"
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [namespaces]
+      - apiGroups: [postgresql.cnpg.io]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [clusters]
+      - apiGroups: [barmancloud.cnpg.io]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [objectstores]
+  validations:
+    - message: Объект защищён от удаления. Сначала снимите метку example.internal/protected через git.
+      expression: "false"

@@ -1,0 +1,39 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: envoy-gateway
+  namespace: flux-system
+spec:
+  type: oci
+  url: oci://docker.io/envoyproxy
+---
+# Чарт ставит только управляющую часть и CRD, в том числе Gateway API.
+# Сами прокси описаны в gitops/infrastructure/configs/gateway.yaml.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: envoy-gateway
+  namespace: envoy-gateway-system
+spec:
+  chart:
+    spec:
+      chart: gateway-helm
+      version: 1.10.1
+      sourceRef:
+        kind: HelmRepository
+        name: envoy-gateway
+        namespace: flux-system
+  values:
+    podDisruptionBudget:
+      minAvailable: 1
+    deployment:
+      replicas: 2
+      priorityClassName: system-cluster-critical
+      pod:
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    control-plane: envoy-gateway

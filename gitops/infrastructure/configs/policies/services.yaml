@@ -1,0 +1,28 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: single-entrypoint
+  annotations:
+    policies.kyverno.io/title: Вход снаружи только через Envoy
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Сервис другого типа открыл бы базу или мониторинг наружу в обход TLS.
+      Через externalIPs сервис может перехватить чужой трафик.
+spec:
+  validationActions: [Deny]
+  autogen:
+    validatingAdmissionPolicy:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  validations:
+    - message: LoadBalancer разрешён только в пространстве имён envoy-gateway-system, NodePort запрещён.
+      expression: >-
+        object.spec.?type.orValue('ClusterIP') in ['ClusterIP', 'ExternalName']
+        || (object.spec.type == 'LoadBalancer' && object.metadata.namespace == 'envoy-gateway-system')
+    - message: Поле externalIPs запрещено.
+      expression: object.spec.?externalIPs.orValue([]).size() == 0

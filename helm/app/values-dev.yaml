@@ -1,0 +1,8 @@
+replicaCount: 1
+route:
+  host: app.dev.example.internal
+# С одним подом PDB заблокировал бы обслуживание узла
+pdb:
+  enabled: false
+autoscaling:
+  enabled: false

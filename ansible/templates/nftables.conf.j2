@@ -1,0 +1,23 @@
+#!/usr/sbin/nft -f
+# Здесь нет flush ruleset: он стёр бы правила Calico и kube-proxy.
+table inet host
+delete table inet host
+
+table inet host {
+  chain input {
+    type filter hook input priority 10; policy drop;
+
+    ct state established,related accept
+    iifname "lo" accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    ip saddr {{ admin_cidr }} tcp dport { 22, 6443, 8333 } accept
+{% if 's3_servers' in group_names %}
+    ip saddr {{ cluster_cidr }} tcp dport 8333 accept
+{% else %}
+    # API, etcd, kubelet, MetalLB, node-exporter, VXLAN
+    ip saddr {{ cluster_cidr }} tcp dport { 6443, 2379-2380, 10250, 7946, 9100 } accept
+    ip saddr {{ cluster_cidr }} udp dport { 4789, 7946 } accept
+    iifname "cali*" tcp dport { 6443, 10250, 9100 } accept
+{% endif %}
+  }
+}

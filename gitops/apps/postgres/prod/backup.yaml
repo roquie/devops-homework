@@ -1,0 +1,14 @@
+# Сайдкар бэкапа работает в поде базы. Уровень Guaranteed требует равных лимитов и от него.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pg-backup
+spec:
+  instanceSidecarConfiguration:
+    resources:
+      requests:
+        cpu: "1"
+        memory: 1Gi
+      limits:
+        cpu: "1"
+        memory: 1Gi

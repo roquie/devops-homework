@@ -1,0 +1,47 @@
+# Общая часть трёх CronJob. Адреса, ключи и пароль шифрования лежат в секрете offsite-rclone.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: any
+spec:
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app: offsite-rclone
+        spec:
+          restartPolicy: Never
+          priorityClassName: batch
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: rclone
+              image: docker.io/rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+              env:
+                - name: RCLONE_CONFIG
+                  value: /config/rclone.conf
+                - name: RCLONE_CA_CERT
+                  value: /config/ca.crt
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+          volumes:
+            - name: config
+              secret:
+                secretName: offsite-rclone
+                defaultMode: 0440

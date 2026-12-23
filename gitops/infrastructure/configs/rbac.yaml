@@ -1,0 +1,47 @@
+# Всё меняют через git, поэтому людям хватает прав на чтение. Роль view не показывает секреты.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: viewers
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: platform:viewers
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: platform:dba
+---
+# Администратор БД ещё переключает primary и запускает бэкап вне расписания
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dba
+  namespace: db
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters, clusters/status, backups, scheduledbackups]
+    verbs: [get, list, watch]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters/status]
+    verbs: [patch, update]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [backups]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dba
+  namespace: db
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dba
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: platform:dba

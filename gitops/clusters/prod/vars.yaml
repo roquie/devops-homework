@@ -1,0 +1,15 @@
+# Адреса те же, что в terraform/envs/prod и ansible/inventory/prod
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-vars
+  namespace: flux-system
+data:
+  env: prod
+  vip: 10.0.20.200
+  app_host: app.example.internal
+  lb_range: 10.0.20.200-10.0.20.219
+  pg_replicas: "2"
+  node_cidr: 10.0.20.0/24
+  backup_ip: 10.0.20.31
+  backup_host: backup-s3.example.internal

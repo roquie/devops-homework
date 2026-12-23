@@ -1,0 +1,13 @@
+s3_names: [offsite-s3.example.internal]
+s3_kek: "{{ offsite_kek }}"
+s3_identities:
+  - name: admin
+    credentials:
+      - accessKey: "{{ offsite_admin_access_key }}"
+        secretKey: "{{ offsite_admin_secret_key }}"
+    actions: [Admin, Read, Write, List, Tagging]
+  - name: replicator
+    credentials:
+      - accessKey: "{{ offsite_replicator_access_key }}"
+        secretKey: "{{ offsite_replicator_secret_key }}"
+    actions: ["Read:pg-offsite", "Write:pg-offsite", "List:pg-offsite"]
